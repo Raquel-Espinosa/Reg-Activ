@@ -45,7 +45,7 @@
         <h1 class="text-3xl font-extrabold text-primary mb-2 text-center">Control de Tiempos por Actividad</h1>
         <p class="text-gray-600 mb-6 text-center">Registra el inicio y fin de cada actividad laboral.</p>
 
-        <!-- Sección de Usuario e ID - ACTUALIZADA -->
+        <!-- Sección de Usuario e ID -->
         <div id="auth-status" class="bg-indigo-50 p-4 rounded-lg mb-6 border-l-4 border-primary">
             <p class="text-sm font-medium text-gray-700">
                 <span class="font-bold">N° de Empleado:</span> <span id="employee-number-display" class="font-semibold text-primary">PENDIENTE</span>
@@ -91,7 +91,7 @@
 
     </div>
     
-    <!-- Modal de Captura de ID de Empleado - NUEVO -->
+    <!-- Modal de Captura de ID de Empleado -->
     <div id="employee-id-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-80 flex items-center justify-center p-4 z-50">
         <div class="bg-card rounded-xl p-8 w-full max-w-sm shadow-2xl">
             <h3 class="text-xl font-bold text-primary mb-4">Ingresa tu Número de Empleado</h3>
@@ -106,27 +106,35 @@
     <!-- Firebase Imports -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // =========================================================================
-        // Configuración de Firebase y Variables Globales
+        // Configuración de Firebase y Variables Globales (SOLUCIÓN AL ERROR)
         // =========================================================================
         
         let db, auth;
         let currentUserId = 'unknown';
-        let firebaseReady = false; // Indica si Firebase está listo Y el employeeNumber fue capturado
-        let employeeNumber = null; // NUEVA VARIABLE
-        
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-time-tracker';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        let firebaseReady = false; 
+        let employeeNumber = null;
 
+        // ** SOLUCIÓN PARA EJECUCIÓN FUERA DE CANVAS **
+        // Usamos valores por defecto si las variables globales no están definidas.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-time-tracker';
+        
+        // La configuración de Firebase para una app genérica. (Solo necesitamos inicializar para usar Firestore)
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+            apiKey: "", // No se necesita API Key para la autenticación anónima/pública en Firestore.
+            projectId: "default-project" // Solo un placeholder.
+        };
+
+        // Ya no necesitamos __initial_auth_token, usaremos signInAnonymously directamente.
+        
         // ** IMPORTANTE: PEGA AQUÍ LA URL DESPLEGADA DE TU GOOGLE APPS SCRIPT **
         // DEBE TERMINAR EN "/exec"
-        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyUm2fu_ita4CvrHmy7BTofl5xrRz17IeRS85U65omntRRIB8Xq1vBHdveL7MDEFxzNfQ/exec"; // Marcador de posición actualizado
+        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyUm2fu_ita4CvrHmy7BTofl5xrRz17IeRS85U65omntRRIB8Xq1vBHdveL7MDEFxzNfQ/exec"; 
         
-        // Actividades permitidas - LISTA ACTUALIZADA
+        // Actividades permitidas
         const ACTIVITIES = ["Recibo", "Pickeo", "Armado", "Documentacion", "Embarque", "Actividades Adm", "Comida", "Baño", "Otros"];
 
         // Variables de estado local
@@ -134,8 +142,8 @@
         let startTime = null;
 
         // Referencias del DOM
-        const employeeNumberDisplay = document.getElementById('employee-number-display'); // NUEVO
-        const firebaseUidDisplay = document.getElementById('firebase-uid-display'); // MODIFICADO
+        const employeeNumberDisplay = document.getElementById('employee-number-display');
+        const firebaseUidDisplay = document.getElementById('firebase-uid-display');
         const currentActivityDisplay = document.getElementById('current-activity-display');
         const startTimeDisplay = document.getElementById('start-time-display');
         const activityButtonsContainer = document.getElementById('activity-buttons');
@@ -145,7 +153,7 @@
         const modalConfirmBtn = document.getElementById('modal-confirm');
         const modalCancelBtn = document.getElementById('modal-cancel');
         
-        // Modal de ID de Empleado - NUEVO
+        // Modal de ID de Empleado
         const employeeIdModal = document.getElementById('employee-id-modal');
         const idInput = document.getElementById('employee-id-input');
         const idSubmitBtn = document.getElementById('employee-id-submit');
@@ -158,34 +166,30 @@
 
         /** Inicializa Firebase y autentica al usuario. */
         async function initializeFirebase() {
-            if (!firebaseConfig) {
-                logMessage("Error: Configuración de Firebase no disponible.", 'error');
-                return;
+            if (!firebaseConfig.projectId) {
+                // Ahora, en lugar del error, registra una advertencia y continúa.
+                logMessage("ADVERTENCIA: Configuración de Firebase incompleta. Usando credenciales anónimas.", 'warning');
             }
             try {
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
                 
-                onAuthStateChanged(auth, async (user) => {
-                    if (user) {
-                        currentUserId = user.uid;
-                        firebaseUidDisplay.textContent = currentUserId; // MODIFICADO
-                        logMessage("Usuario autenticado. ID listo para el registro.", 'info');
-                        // Inicia el flujo de configuración de la aplicación (captura de ID de Empleado)
-                        setupAppAfterAuth(); 
-                    } else {
-                        // Intenta iniciar sesión automáticamente con el token o de forma anónima
-                        if (initialAuthToken) {
-                             await signInWithCustomToken(auth, initialAuthToken);
-                        } else {
-                            await signInAnonymously(auth);
-                        }
-                    }
-                });
+                // Usaremos la autenticación anónima que funciona en cualquier entorno.
+                const userCredential = await signInAnonymously(auth);
+                const user = userCredential.user;
+                
+                currentUserId = user.uid;
+                firebaseUidDisplay.textContent = currentUserId;
+                logMessage("Usuario autenticado de forma anónima. ID listo.", 'info');
+                
+                setupAppAfterAuth(); 
 
             } catch (error) {
-                logMessage(`Error al inicializar Firebase: ${error.message}`, 'error');
+                // Este bloque de error solo se alcanza si falla la inicialización o la autenticación anónima.
+                logMessage(`ERROR CRÍTICO: No se pudo conectar a Firebase. El registro de estado no funcionará. Mensaje: ${error.message}`, 'error');
+                // Si falla Firebase, la aplicación no puede funcionar ya que el estado es crítico.
+                firebaseUidDisplay.textContent = "FALLÓ CONEXIÓN";
             }
         }
 
@@ -216,6 +220,7 @@
         /** Devuelve la referencia al documento de estado del usuario. */
         function getUserStatusDocRef() {
             // Ruta: /artifacts/{appId}/users/{userId}/activityState/current
+            // Nota: Para una app anónima, el userId será el UID anónimo generado por Firebase.
             return doc(db, `artifacts/${appId}/users/${currentUserId}/activityState/current`);
         }
 
@@ -230,20 +235,16 @@
                 if (docSnap.exists()) {
                     const data = docSnap.data();
                     
-                    // Comprobar que tanto la actividad como la hora de inicio existan antes de intentar usar .toDate()
                     if (data.activity && data.startTime) {
                         currentActivity = data.activity;
-                        // Convertir el Timestamp a Date, esto es seguro porque se comprobó que data.startTime no es null
                         startTime = data.startTime.toDate(); 
                     } else {
-                        // El documento existe, pero representa un estado "limpio" (actividad o tiempo es null)
                         currentActivity = null;
                         startTime = null;
                     }
 
                     updateUI(currentActivity, startTime);
                 } else {
-                    // Si el documento no existe, el usuario no tiene una actividad en curso
                     currentActivity = null;
                     startTime = null;
                     updateUI(null, null);
@@ -264,7 +265,7 @@
                     activity: activity,
                     startTime: time,
                     userId: currentUserId,
-                    employeeNumber: employeeNumber, // NUEVO CAMPO
+                    employeeNumber: employeeNumber, 
                     lastUpdate: new Date()
                 });
                 logMessage(`Estado guardado: ${activity} iniciado.`, 'success');
@@ -282,7 +283,7 @@
                     activity: null,
                     startTime: null,
                     userId: currentUserId,
-                    employeeNumber: employeeNumber, // Mantener el número de empleado
+                    employeeNumber: employeeNumber, 
                     lastUpdate: new Date()
                 });
             } catch (e) {
@@ -403,7 +404,6 @@
          * @param {Object} data - Los datos del registro.
          */
         async function sendToGoogleSheet(data) {
-            // Se ha eliminado el console.error para evitar que el navegador muestre este mensaje como un error.
             if (GAS_WEB_APP_URL === "COLOCA_TU_URL_AQUI_GAS_WEB_APP_URL") {
                 logMessage("ERROR CRÍTICO: Debes reemplazar 'COLOCA_TU_URL_AQUI_GAS_WEB_APP_URL' en el código con la URL REAL de tu despliegue de Apps Script. Los datos NO se están guardando.", 'error');
                 return;
@@ -564,3 +564,4 @@
     </script>
 </body>
 </html>
+
